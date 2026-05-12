@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>EduRun: El Código del Saber</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;700;900&display=swap" rel="stylesheet">
+    <style>
+        body { margin: 0; overflow: hidden; font-family: 'Outfit', sans-serif; background: #000; }
+        #game-ui { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 10; }
+        .interactive { pointer-events: auto; }
+        #overlay { background: rgba(0,0,0,0.85); display: flex; align-items: center; justify-content: center; z-index: 100; }
+        .score-box { background: rgba(255, 255, 255, 0.15); backdrop-filter: blur(10px); border: 2px solid rgba(255,255,255,0.2); }
+        
+        #question-prompt { 
+            transform: translateY(-120%); 
+            opacity: 0; 
+            transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275); 
+        }
+        #question-prompt.active { 
+            transform: translateY(0); 
+            opacity: 1; 
+        }
+
+        /* Scrollbar personalizado para la guía */
+        .custom-scroll::-webkit-scrollbar { width: 6px; }
+        .custom-scroll::-webkit-scrollbar-track { background: transparent; }
+        .custom-scroll::-webkit-scrollbar-thumb { background: #3b82f6; border-radius: 10px; }
+    </style>
+</head>
+<body>
+
+<div id="game-ui">
+    <div class="w-full p-4 flex flex-col items-center gap-3">
+        <div class="w-full flex justify-between items-start max-w-4xl">
+            <div class="score-box p-3 rounded-2xl text-white min-w-[120px]">
+                <p class="text-[10px] uppercase tracking-widest opacity-70 text-blue-300">Conocimiento</p>
+                <p id="score" class="text-2xl font-black">0</p>
+            </div>
+
+            <div id="question-prompt" class="mx-4 flex-1 max-w-md">
+                <div class="bg-white/95 backdrop-blur-md rounded-2xl p-4 shadow-2xl border-b-4 border-blue-500 text-center">
+                    <p id="question-text" class="text-sm md:text-base font-bold text-gray-800 leading-tight">Cargando desafío...</p>
+                    <div class="flex justify-center gap-8 mt-2 text-[10px] font-black uppercase tracking-widest">
+                        <span class="text-blue-600 bg-blue-100 px-3 py-1 rounded-full border border-blue-200">⬅️ IZQ: SÍ</span>
+                        <span class="text-pink-600 bg-pink-100 px-3 py-1 rounded-full border border-pink-200">DER: NO ➡️</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="score-box p-3 rounded-2xl text-white text-right min-w-[120px]">
+                <p class="text-[10px] uppercase tracking-widest opacity-70 text-blue-300">Velocidad</p>
+                <p id="speed-val" class="text-2xl font-black text-blue-400">1.0x</p>
+            </div>
+        </div>
+    </div>
+
+    <div class="absolute bottom-0 left-0 w-full h-2/3 grid grid-cols-3 interactive opacity-0">
+        <div onclick="movePlayer(-1)"></div>
+        <div onclick="jumpPlayer()"></div>
+        <div onclick="movePlayer(1)"></div>
+    </div>
+</div>
+
+<!-- Pantalla Principal / Game Over / Guía -->
+<div id="overlay" class="fixed inset-0 flex flex-col items-center justify-center p-4 text-center">
+    
+    <!-- Menú de Inicio -->
+    <div id="main-menu" class="bg-white rounded-[2.5rem] p-8 max-w-md w-full shadow-2xl">
+        <h1 class="text-5xl font-black text-blue-600 mb-2 uppercase italic tracking-tighter">EduRun</h1>
+        <p id="game-msg" class="text-gray-500 font-medium mb-6 px-4 leading-tight">
+            Recupera los <span class="text-blue-500 font-bold">Códigos del Saber</span>. <br>
+            <span class="text-xs text-red-400 font-bold uppercase mt-2 block italic">¡Un error y la carrera termina!</span>
+        </p>
+        
+        <div id="game-stats" class="hidden mb-6 p-4 bg-blue-50 rounded-2xl border-2 border-blue-100">
+            <p id="reason-text" class="text-red-500 text-[10px] font-bold uppercase mb-1">¡Error detectado!</p>
+            <p class="text-blue-400 text-[10px] font-bold uppercase">Puntaje Final</p>
+            <p id="final-score" class="text-4xl font-black text-blue-900">0</p>
+        </div>
+
+        <div class="flex flex-col gap-3">
+            <button onclick="startGame()" class="interactive w-full bg-blue-600 hover:bg-blue-700 text-white font-black py-4 rounded-2xl shadow-lg transition-all transform active:scale-95 uppercase tracking-widest">
+                Iniciar Carrera
+            </button>
+            <button onclick="toggleStudyGuide(true)" class="interactive w-full bg-gray-100 hover:bg-gray-200 text-gray-600 font-bold py-3 rounded-2xl transition-all uppercase text-xs tracking-widest">
+                📖 Ver Guía de Estudio
+            </button>
+        </div>
+        
+        <div class="mt-6 flex justify-center gap-4 text-[10px] font-bold text-gray-400 uppercase tracking-widest">
+            <span>⬅️ Izquierda</span>
+            <span>⬆️ Saltar</span>
+            <span>Derecha ➡️</span>
+        </div>
+    </div>
+
+    <!-- Guía de Estudio (Modal) -->
+    <div id="study-guide" class="hidden bg-white rounded-[2.5rem] p-8 max-w-lg w-full shadow-2xl max-h-[80vh] flex flex-col">
+        <h2 class="text-2xl font-black text-blue-600 mb-4 uppercase tracking-tighter">Banco de Preguntas</h2>
+        <div id="questions-list" class="flex-1 overflow-y-auto custom-scroll pr-2 mb-6">
+            <!-- Las preguntas se cargarán aquí dinámicamente -->
+        </div>
+        <button onclick="toggleStudyGuide(false)" class="interactive w-full bg-blue-600 text-white font-black py-4 rounded-2xl uppercase tracking-widest">
+            Entendido
+        </button>
+    </div>
+</div>
+
+<script>
+/**
+ * LÓGICA DEL JUEGO - EDURUN (CON BANCO DE PREGUNTAS)
+ */
+
+let scene, camera, renderer, player, clock;
+let laneWidth = 4;
+let currentLane = 0; 
+let targetX = 0;
+let isJumping = false;
+let jumpVelocity = 0;
+const gravity = -0.025; 
+const initialJumpForce = 0.65; 
+
+let obstacles = [];
+let portals = [];
+let gameSpeed = 0.4;
+let score = 0;
+let gameActive = false;
+let distanceTraveled = 0;
+
+const baseQuestions = [
+    { q: "¿Es un derecho del estudiante recibir una educación inclusiva?", a: true },
+    { q: "¿Deben los docentes respetar la integridad física de los alumnos?", a: true },
+    { q: "¿Es legal la discriminación por motivos de género en la escuela?", a: false },
+    { q: "¿Tienen los padres derecho a participar en la comunidad escolar?", a: true },
+    { q: "¿Puede una institución negar matrícula sin justificación legal?", a: false },
+    { q: "¿La convivencia escolar es responsabilidad exclusiva del director?", a: false },
+    { q: "¿Es obligatorio denunciar casos de violencia escolar?", a: true },
+    { q: "¿Tienen los estudiantes derecho a expresar su opinión libremente?", a: true },
+    { q: "¿El castigo físico es un método pedagógico permitido?", a: false },
+    { q: "¿La educación debe promover el respeto a los derechos humanos?", a: true },
+    { q: "¿Se puede expulsar a una estudiante por estar embarazada?", a: false },
+    { q: "¿Es un deber de los estudiantes cuidar las instalaciones?", a: true },
+    { q: "¿Los estudiantes tienen derecho a conocer los criterios de evaluación?", a: true },
+    { q: "¿Es legal cobrar cuotas obligatorias en educación pública?", a: false }
+];
+
+let shuffledQuestions = [];
+let questionIndex = 0;
+let currentQuestion = null;
+
+function shuffleArray(array) {
+    let cur = array.length, tmp, rnd;
+    while (cur !== 0) {
+        rnd = Math.floor(Math.random() * cur);
+        cur -= 1;
+        tmp = array[cur];
+        array[cur] = array[rnd];
+        array[rnd] = tmp;
+    }
+    return array;
+}
+
+function init() {
+    scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xa5f3fc);
+    scene.fog = new THREE.Fog(0xa5f3fc, 20, 75);
+
+    camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+    camera.position.set(0, 5, 8);
+    camera.lookAt(0, 2, -5);
+
+    renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    document.body.appendChild(renderer.domElement);
+
+    scene.add(new THREE.AmbientLight(0xffffff, 0.7));
+    const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+    dirLight.position.set(5, 10, 5);
+    dirLight.castShadow = true;
+    scene.add(dirLight);
+
+    const roadGeo = new THREE.PlaneGeometry(15, 10000);
+    const roadMat = new THREE.MeshPhongMaterial({ color: 0x475569 });
+    const road = new THREE.Mesh(roadGeo, roadMat);
+    road.rotation.x = -Math.PI / 2;
+    road.receiveShadow = true;
+    scene.add(road);
+
+    for(let i=0; i<300; i++) {
+        const lMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.15 });
+        const l1 = new THREE.Mesh(new THREE.PlaneGeometry(0.15, 10), lMat);
+        const l2 = new THREE.Mesh(new THREE.PlaneGeometry(0.15, 10), lMat);
+        l1.rotation.x = -Math.PI/2; l2.rotation.x = -Math.PI/2;
+        l1.position.set(-2, 0.05, -i * 30);
+        l2.position.set(2, 0.05, -i * 30);
+        scene.add(l1); scene.add(l2);
+    }
+
+    player = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.8, 0.8), new THREE.MeshPhongMaterial({ color: 0x3b82f6 }));
+    body.position.y = 0.9;
+    body.castShadow = true;
+    player.add(body);
+    const head = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshPhongMaterial({ color: 0xffdbac }));
+    head.position.y = 2.2;
+    player.add(head);
+
+    scene.add(player);
+    clock = new THREE.Clock();
+
+    window.addEventListener('resize', onWindowResize, false);
+    document.addEventListener('keydown', (e) => {
+        if(!gameActive) return;
+        if(e.key === 'ArrowLeft') movePlayer(-1);
+        if(e.key === 'ArrowRight') movePlayer(1);
+        if(e.key === 'ArrowUp' || e.key === ' ') jumpPlayer();
+    });
+
+    // Cargar preguntas en la guía
+    const list = document.getElementById('questions-list');
+    baseQuestions.forEach(item => {
+        const div = document.createElement('div');
+        div.className = "text-left mb-4 p-3 rounded-xl border border-gray-100 bg-gray-50";
+        div.innerHTML = `
+            <p class="text-sm font-bold text-gray-700 leading-tight mb-1">${item.q}</p>
+            <span class="text-[10px] font-black uppercase px-2 py-0.5 rounded ${item.a ? 'bg-blue-100 text-blue-600' : 'bg-pink-100 text-pink-600'}">
+                Respuesta: ${item.a ? 'SÍ' : 'NO'}
+            </span>
+        `;
+        list.appendChild(div);
+    });
+}
+
+function movePlayer(dir) {
+    currentLane = Math.max(-1, Math.min(1, currentLane + dir));
+    targetX = currentLane * laneWidth;
+}
+
+function jumpPlayer() {
+    if(!isJumping) { 
+        isJumping = true; 
+        jumpVelocity = initialJumpForce; 
+    }
+}
+
+function spawnObstacle() {
+    const lane = Math.floor(Math.random() * 3) - 1;
+    const obs = new THREE.Mesh(
+        new THREE.BoxGeometry(2.5, 1.4, 1.5), 
+        new THREE.MeshPhongMaterial({ color: 0xf43f5e })
+    );
+    obs.position.set(lane * laneWidth, 0.7, -100);
+    obs.castShadow = true;
+    scene.add(obs);
+    obstacles.push(obs);
+}
+
+function spawnPortal() {
+    if (questionIndex >= shuffledQuestions.length) {
+        shuffledQuestions = shuffleArray([...baseQuestions]);
+        questionIndex = 0;
+    }
+    
+    currentQuestion = shuffledQuestions[questionIndex];
+    questionIndex++;
+
+    document.getElementById('question-text').innerText = currentQuestion.q;
+    document.getElementById('question-prompt').classList.add('active');
+
+    const group = new THREE.Group();
+    const gateGeo = new THREE.TorusGeometry(1.8, 0.2, 16, 50);
+    
+    const gateYes = new THREE.Mesh(gateGeo, new THREE.MeshPhongMaterial({ color: 0x3b82f6, emissive: 0x3b82f6, emissiveIntensity: 0.5 }));
+    gateYes.position.set(-laneWidth, 2, -120);
+    group.add(gateYes);
+
+    const gateNo = new THREE.Mesh(gateGeo, new THREE.MeshPhongMaterial({ color: 0xec4899, emissive: 0xec4899, emissiveIntensity: 0.5 }));
+    gateNo.position.set(laneWidth, 2, -120);
+    group.add(gateNo);
+
+    group.userData = { question: currentQuestion, answered: false };
+    scene.add(group);
+    portals.push(group);
+}
+
+function animate() {
+    if(!gameActive) return;
+    requestAnimationFrame(animate);
+
+    distanceTraveled += gameSpeed;
+    player.position.x += (targetX - player.position.x) * 0.2;
+
+    if(isJumping) {
+        player.position.y += jumpVelocity;
+        jumpVelocity += gravity;
+        if(player.position.y <= 0) { 
+            player.position.y = 0; 
+            isJumping = false; 
+            jumpVelocity = 0;
+        }
+    }
+
+    obstacles.forEach((obs, index) => {
+        obs.position.z += gameSpeed;
+        const dx = Math.abs(player.position.x - obs.position.x);
+        const dz = Math.abs(player.position.z - obs.position.z);
+        const playerBottom = player.position.y;
+        const obstacleTop = obs.position.y + 0.7;
+
+        if(dx < 1.5 && dz < 1.2 && playerBottom < obstacleTop) {
+            endGame("¡Colisión con un obstáculo!");
+        }
+        if(obs.position.z > 20) { scene.remove(obs); obstacles.splice(index, 1); }
+    });
+
+    portals.forEach((p, index) => {
+        p.children.forEach(c => c.position.z += gameSpeed);
+        const z = p.children[0].position.z;
+
+        if(z > 7 && z < 10 && !p.userData.answered) {
+            const correct = p.userData.question.a;
+            const chosenSide = currentLane;
+
+            if (chosenSide !== 0) {
+                const isCorrect = (chosenSide === -1 && correct) || (chosenSide === 1 && !correct);
+                if(isCorrect) {
+                    score += 2000; 
+                    gameSpeed += 0.01;
+                    flashScreen('rgba(59, 130, 246, 0.3)');
+                    p.userData.answered = true;
+                    document.getElementById('question-prompt').classList.remove('active');
+                } else {
+                    endGame("¡Respuesta incorrecta!");
+                }
+            } else {
+                // Si pasa por el centro, ocultamos el prompt al cruzar
+                document.getElementById('question-prompt').classList.remove('active');
+            }
+        }
+
+        if(z > 20) { scene.remove(p); portals.splice(index, 1); }
+    });
+
+    if(Math.floor(distanceTraveled) % 90 === 0) spawnObstacle();
+    if(Math.floor(distanceTraveled) % 250 === 0) spawnPortal();
+
+    score++;
+    document.getElementById('score').innerText = Math.floor(score);
+    document.getElementById('speed-val').innerText = (gameSpeed * 2.5).toFixed(1) + "x";
+
+    renderer.render(scene, camera);
+}
+
+function flashScreen(color) {
+    const f = document.createElement('div');
+    f.style.cssText = `position:fixed;inset:0;background:${color};z-index:5;pointer-events:none;`;
+    document.body.appendChild(f);
+    setTimeout(() => { f.style.transition='opacity 0.5s'; f.style.opacity='0'; setTimeout(()=>f.remove(), 500); }, 100);
+}
+
+function onWindowResize() {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+}
+
+function toggleStudyGuide(show) {
+    document.getElementById('main-menu').classList.toggle('hidden', show);
+    document.getElementById('study-guide').classList.toggle('hidden', !show);
+}
+
+function startGame() {
+    document.getElementById('overlay').style.display = 'none';
+    score = 0; gameSpeed = 0.4; distanceTraveled = 0; currentLane = 0; targetX = 0;
+    obstacles.forEach(o => scene.remove(o)); portals.forEach(p => scene.remove(p));
+    obstacles = []; portals = []; player.position.set(0,0,0);
+    shuffledQuestions = shuffleArray([...baseQuestions]);
+    questionIndex = 0;
+    gameActive = true; animate();
+}
+
+function endGame(reason) {
+    gameActive = false;
+    document.getElementById('overlay').style.display = 'flex';
+    document.getElementById('main-menu').classList.remove('hidden');
+    document.getElementById('study-guide').classList.add('hidden');
+    document.getElementById('game-stats').classList.remove('hidden');
+    document.getElementById('reason-text').innerText = reason;
+    document.getElementById('final-score').innerText = Math.floor(score);
+    document.getElementById('question-prompt').classList.remove('active');
+}
+
+init();
+</script>
+</body>
+</html>
